@@ -897,6 +897,30 @@ def test_explicar_timeouts_distintos_e_timeout_abre_breaker(client, monkeypatch)
     ]
 
 
+def test_explicar_timeout_fallback_configuravel_por_env(client, monkeypatch):
+    monkeypatch.delenv("AGENTE_TIMEOUT_S", raising=False)
+    monkeypatch.delenv("AGENTE_PRIMARY_TIMEOUT_S", raising=False)
+    monkeypatch.setenv("AGENTE_FALLBACK_TIMEOUT_S", "30")
+
+    seen: list[tuple[str, float]] = []
+
+    async def fake_post(url, headers, payload, timeout):
+        model = payload["model"]
+        seen.append((model, timeout))
+        if model == "gemini-4-hydrogen":
+            raise httpx.ReadTimeout("timeout no principal")
+        return _gemini_ok_response(_sample_llm_json())
+
+    monkeypatch.setattr(agente, "_post_interaction", fake_post)
+
+    r = client.post("/agente/explicar", json={"questao_id": "cebraspe-2024-pf-escrivao-001"})
+    assert r.status_code == 200
+    assert seen == [
+        ("gemini-4-hydrogen", 10.0),
+        ("gemini-3.5-flash-lite", 30.0),
+    ]
+
+
 def test_explicar_duvida_neutraliza_breakout_de_delimitador(client, monkeypatch):
     """PER-002: ``</duvida_usuario>`` na dúvida não pode escapar do par de tags."""
     seen: list[dict[str, Any]] = []
